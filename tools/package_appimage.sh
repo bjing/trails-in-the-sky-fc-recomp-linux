@@ -62,22 +62,7 @@ printf %s "$fonts/$family-$style.ttf"
 EOF
 chmod +x AppDir/usr/lib/trails/bin/fc-match
 
-cat > AppRun <<'EOF'
-#!/bin/sh
-here=$(dirname "$(readlink -f "$0")")
-export PATH="$here/usr/lib/trails/bin:$PATH"
-# The program looks for the game where it is run from, then beside itself,
-# which in an AppImage is inside the image: here, beside the .AppImage file.
-# Not when a folder was named (--game, as RecompLauncher does).
-case " $*" in
-  *" --game"*|*" --check-game"*) ;;
-  *) if [ ! -f ed6_win_DX9.exe ] && [ -n "${APPIMAGE:-}" ]; then
-       beside=$(dirname "$APPIMAGE")
-       if [ -f "$beside/ed6_win_DX9.exe" ]; then cd "$beside" || exit 1; fi
-     fi ;;
-esac
-exec "$here/usr/bin/trails-portable" "$@"
-EOF
+cp /src/tools/appimage/AppRun AppRun
 chmod +x AppRun
 
 cat > trails-fc-recomp.desktop <<'EOF'

@@ -1,0 +1,125 @@
+#!/bin/sh
+# The AppImage's start (tools/package_appimage.sh): double-clicked, it finds
+# the game, keeps the saves in the player's own folders and says what went
+# wrong in a window. Options given are passed to the program as they are.
+here=$(dirname "$(readlink -f "$0")")
+program=$here/usr/bin/trails-portable
+export PATH="$here/usr/lib/trails/bin:$PATH"     # the fc-match that knows the carried fonts
+
+# A folder named (RecompLauncher), a question, or an exe: nothing to work out.
+for a in "$@"; do
+  case "$a" in --game|--game=*|--check-game=*|--help|-h|*.exe) exec "$program" "$@" ;; esac
+done
+
+TITLE="Trails in the Sky FC"
+EXE=ed6_win_DX9.exe
+config=${XDG_CONFIG_HOME:-$HOME/.config}/trails-fc-recomp
+data=${XDG_DATA_HOME:-$HOME/.local/share}/trails-fc-recomp
+state=${XDG_STATE_HOME:-$HOME/.local/state}/trails-fc-recomp
+
+say() {
+  echo "$1" >&2
+  if command -v zenity >/dev/null; then zenity --error --no-markup --title="$TITLE" --text="$1" 2>/dev/null
+  elif command -v kdialog >/dev/null; then kdialog --title "$TITLE" --error "$1" 2>/dev/null
+  elif command -v notify-send >/dev/null; then notify-send "$TITLE" "$1"
+  fi
+}
+
+pick() {
+  text="Choose your Trails in the Sky FC folder: the one with $EXE in it."
+  if command -v zenity >/dev/null; then zenity --file-selection --directory --title="$text" 2>/dev/null
+  elif command -v kdialog >/dev/null; then kdialog --title "$text" --getexistingdirectory "$HOME" 2>/dev/null
+  else return 1
+  fi
+}
+
+# Every Steam library's steamapps folder, one a line.
+libraries() {
+  for root in "${XDG_DATA_HOME:-$HOME/.local/share}/Steam" "$HOME/.steam/steam" \
+              "$HOME/.var/app/com.valvesoftware.Steam/.local/share/Steam"; do
+    [ -d "$root/steamapps" ] || continue
+    echo "$root/steamapps"
+    sed -n 's|^[[:space:]]*"path"[[:space:]]*"\(.*\)"[[:space:]]*$|\1/steamapps|p' \
+      "$root/steamapps/libraryfolders.vdf" 2>/dev/null
+  done
+}
+
+# The folder chosen before, the one this is in or was run from, Steam's.
+find_game() {
+  if [ -r "$config/game-folder" ]; then
+    IFS= read -r d < "$config/game-folder"
+    [ -f "$d/$EXE" ] && { echo "$d"; return; }
+  fi
+  for d in ${APPIMAGE:+"$(dirname "$APPIMAGE")"} "$PWD"; do
+    [ -f "$d/$EXE" ] && { echo "$d"; return; }
+  done
+  libraries | while IFS= read -r lib; do
+    d="$lib/common/Trails in the Sky FC"
+    [ -f "$d/$EXE" ] && { echo "$d"; break; }
+  done
+}
+
+# The save files in the folders given, one a line.
+save_files() {
+  for d in "$@"; do
+    for f in "$d"/*.[Ss][Aa][Vv]; do [ -f "$f" ] && echo "$f"; done
+  done
+}
+
+# Until there are saves here: a copy of Steam's, from Steam Cloud's folder or
+# the Proton prefix, whichever was saved to last. Nothing is written over.
+import_saves() {
+  [ -z "$(save_files "$1")" ] || return 0
+  proton='pfx/drive_c/users/steamuser/Saved Games/FALCOM/ED6'
+  newest=$(libraries | while IFS= read -r lib; do
+      save_files "$lib"/../userdata/*/251150/remote/FC "$lib"/compatdata/251150/"$proton"
+    done | tr '\n' '\0' | xargs -0 -r ls -t 2>/dev/null | head -n 1)
+  settings=$(libraries | while IFS= read -r lib; do
+      f="$lib/compatdata/251150/$proton/config.ini"
+      [ -f "$f" ] && { echo "$f"; break; }
+    done)
+  mkdir -p "$1" || return 0
+  if [ -n "$settings" ] && [ ! -e "$1/config.ini" ]; then cp -p "$settings" "$1/"; fi
+  [ -n "$newest" ] || return 0
+  save_files "${newest%/*}" | while IFS= read -r f; do
+    [ -e "$1/${f##*/}" ] || cp -p "$f" "$1/"
+  done
+  echo "Saves copied from ${newest%/*}"
+}
+
+game=$(find_game)
+if [ -z "$game" ]; then
+  game=$(pick) || { say "The game was not found. Install it in Steam, or put this AppImage in its folder."; exit 6; }
+fi
+"$program" "--check-game=$game" >/dev/null 2>&1
+case $? in
+  0) ;;
+  7) say "This is another build of the game. Update Trails in the Sky FC in Steam and verify its files: the 2022-09-22 build is needed."; exit 7 ;;
+  *) rm -f "$config/game-folder"
+     say "There is no usable $EXE in $game. Start again and choose the game's folder."; exit 6 ;;
+esac
+mkdir -p "$config" && printf '%s\n' "$game" > "$config/game-folder"
+
+saves=
+for a in "$@"; do
+  case "$a" in --saves|--saves=*|--savedir|--savedir=*) saves=given ;; esac
+done
+if [ -z "$saves" ]; then
+  # a save folder already in the game's folder (a manual install) stays in use
+  if [ -d "$game/save" ]; then saves=$game/save; else saves=$data/saves; fi
+  import_saves "$saves/FALCOM/ED6"
+  mkdir -p "$saves" || { say "Cannot make the saves folder: $saves"; exit 8; }
+  set -- "--saves=$saves" "$@"
+fi
+
+# Started from a terminal, it says things there; otherwise, in a log.
+log=
+if [ ! -t 1 ]; then
+  mkdir -p "$state" && log=$state/trails.log
+fi
+if [ -n "$log" ]; then "$program" "--game=$game" "$@" > "$log" 2>&1
+else "$program" "--game=$game" "$@"
+fi
+code=$?
+[ "$code" -eq 0 ] || say "The game stopped with an error (code $code).${log:+ The log is $log}"
+exit "$code"
