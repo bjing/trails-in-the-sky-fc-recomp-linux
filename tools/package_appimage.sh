@@ -34,7 +34,7 @@ apt-get update -qq
 apt-get install -qq -y --no-install-recommends ca-certificates curl file \
   libsdl2-2.0-0 libsdl2-ttf-2.0-0 libgles2 libegl1 libvulkan1 libvorbisfile3 \
   libavformat61 libavcodec61 libswscale8 libswresample5 libavutil59 \
-  fonts-liberation >/dev/null
+  fonts-liberation gcc libc6-dev libsdl2-dev >/dev/null
 
 mkdir -p /work/AppDir/usr/lib/trails/bin /work/AppDir/usr/share/fonts/liberation /work/AppDir/usr/share/doc/trails
 cd /work
@@ -62,6 +62,9 @@ printf %s "$fonts/$family-$style.ttf"
 EOF
 chmod +x AppDir/usr/lib/trails/bin/fc-match
 
+# Alt+Enter for the program as built (SDL is found at run time, not linked)
+gcc -shared -fPIC -O2 -Wall $(sdl2-config --cflags) /src/tools/appimage/altenter.c \
+  -o AppDir/usr/lib/trails/altenter.so -ldl
 cp /src/tools/appimage/AppRun AppRun
 chmod +x AppRun
 

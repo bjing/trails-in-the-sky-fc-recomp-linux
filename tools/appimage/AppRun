@@ -6,16 +6,22 @@ here=$(dirname "$(readlink -f "$0")")
 program=$here/usr/bin/trails-portable
 export PATH="$here/usr/lib/trails/bin:$PATH"     # the fc-match that knows the carried fonts
 
+# Alt+Enter: full screen (altenter.c), remembered between starts.
+preload=$here/usr/lib/trails/altenter.so
+state=${XDG_STATE_HOME:-$HOME/.local/state}/trails-fc-recomp
+mkdir -p "$state"
+export TRAILS_FULLSCREEN_FILE="$state/fullscreen"
+run() { LD_PRELOAD="$preload${LD_PRELOAD:+:$LD_PRELOAD}" "$program" "$@"; }
+
 # A folder named (RecompLauncher), a question, or an exe: nothing to work out.
 for a in "$@"; do
-  case "$a" in --game|--game=*|--check-game=*|--help|-h|*.exe) exec "$program" "$@" ;; esac
+  case "$a" in --game|--game=*|--check-game=*|--help|-h|*.exe) run "$@"; exit ;; esac
 done
 
 TITLE="Trails in the Sky FC"
 EXE=ed6_win_DX9.exe
 config=${XDG_CONFIG_HOME:-$HOME/.config}/trails-fc-recomp
 data=${XDG_DATA_HOME:-$HOME/.local/share}/trails-fc-recomp
-state=${XDG_STATE_HOME:-$HOME/.local/state}/trails-fc-recomp
 
 say() {
   echo "$1" >&2
@@ -115,10 +121,10 @@ fi
 # Started from a terminal, it says things there; otherwise, in a log.
 log=
 if [ ! -t 1 ]; then
-  mkdir -p "$state" && log=$state/trails.log
+  [ -d "$state" ] && log=$state/trails.log
 fi
-if [ -n "$log" ]; then "$program" "--game=$game" "$@" > "$log" 2>&1
-else "$program" "--game=$game" "$@"
+if [ -n "$log" ]; then run "--game=$game" "$@" > "$log" 2>&1
+else run "--game=$game" "$@"
 fi
 code=$?
 [ "$code" -eq 0 ] || say "The game stopped with an error (code $code).${log:+ The log is $log}"
