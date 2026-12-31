@@ -13,6 +13,20 @@ mkdir -p "$state"
 export TRAILS_FULLSCREEN_FILE="$state/fullscreen"
 run() { LD_PRELOAD="$preload${LD_PRELOAD:+:$LD_PRELOAD}" "$program" "$@"; }
 
+# --original-font and --new-font: which text font, remembered.
+for a in "$@"; do
+  case "$a" in
+    --original-font) mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/trails-fc-recomp"
+                     echo original > "${XDG_CONFIG_HOME:-$HOME/.config}/trails-fc-recomp/font" ;;
+    --new-font) rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/trails-fc-recomp/font" ;;
+  esac
+done
+n=$#
+while [ "$n" -gt 0 ]; do
+  case "$1" in --original-font|--new-font) ;; *) set -- "$@" "$1" ;; esac
+  shift; n=$((n - 1))
+done
+
 # A folder named (RecompLauncher), a question, or an exe: nothing to work out.
 for a in "$@"; do
   case "$a" in --game|--game=*|--check-game=*|--help|-h|*.exe) run "$@"; exit ;; esac
@@ -116,6 +130,29 @@ if [ -z "$saves" ]; then
   import_saves "$saves/FALCOM/ED6"
   mkdir -p "$saves" || { say "Cannot make the saves folder: $saves"; exit 8; }
   set -- "--saves=$saves" "$@"
+fi
+
+# The fuller font, made from the player's copy on the first start (and again if
+# the game's files change), as a mod. Mods of the player's own go beside it, and
+# being read after it, win. Should it fail, the game's own font is what shows.
+mods=$data/mods
+for a in "$@"; do [ "$a" = --mods ] && mods=; done
+if [ -n "$mods" ]; then
+  font=$mods/00-font
+  want="6 $(stat -c '%s %Y' "$game/ED6_DT00.dat" 2>/dev/null)"
+  mkdir -p "$mods"
+  if [ "$(cat "$config/font" 2>/dev/null)" = original ]; then
+    rm -rf "$font"
+  elif [ "$(cat "$font/made-from" 2>/dev/null)" != "$want" ]; then
+    rm -rf "$font" "$data/font.new"
+    if "$here/usr/bin/trails-fontmod" "$game" "$here/usr/share/fonts/trails/AdwaitaMono-Bold.ttf" "$data/font.new" >&2; then
+      echo "$want" > "$data/font.new/made-from" && mv "$data/font.new" "$font"
+    else
+      rm -rf "$data/font.new"
+      echo "The new font could not be made: the game's own is used." >&2
+    fi
+  fi
+  set -- --mods "$mods" "$@"
 fi
 
 # Started from a terminal, it says things there; otherwise, in a log.

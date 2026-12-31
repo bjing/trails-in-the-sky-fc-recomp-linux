@@ -34,7 +34,7 @@ apt-get update -qq
 apt-get install -qq -y --no-install-recommends ca-certificates curl file \
   libsdl2-2.0-0 libsdl2-ttf-2.0-0 libgles2 libegl1 libvulkan1 libvorbisfile3 \
   libavformat61 libavcodec61 libswscale8 libswresample5 libavutil59 \
-  fonts-liberation gcc libc6-dev libsdl2-dev >/dev/null
+  fonts-liberation gcc libc6-dev libsdl2-dev libsdl2-ttf-dev pkg-config >/dev/null
 
 mkdir -p /work/AppDir/usr/lib/trails/bin /work/AppDir/usr/share/fonts/liberation /work/AppDir/usr/share/doc/trails
 cd /work
@@ -65,6 +65,15 @@ chmod +x AppDir/usr/lib/trails/bin/fc-match
 # Alt+Enter for the program as built (SDL is found at run time, not linked)
 gcc -shared -fPIC -O2 -Wall $(sdl2-config --cflags) /src/tools/appimage/altenter.c \
   -o AppDir/usr/lib/trails/altenter.so -ldl
+# the fuller font for the game's text: its maker, and the typeface (OFL),
+# which Debian does not package
+gcc -O2 -Wall $(pkg-config --cflags SDL2_ttf) /src/tools/appimage/fontmod.c \
+  -o trails-fontmod $(pkg-config --libs SDL2_ttf)
+ADWAITA=https://gitlab.gnome.org/GNOME/adwaita-fonts/-/raw/50.0
+mkdir -p AppDir/usr/share/fonts/trails
+curl -fsSL -o AppDir/usr/share/fonts/trails/AdwaitaMono-Bold.ttf "$ADWAITA/mono/AdwaitaMono-Bold.ttf"
+echo "6378ff11be9b3da218efadefc4e459997d8e425725303ac5112f33c465057ae6  AppDir/usr/share/fonts/trails/AdwaitaMono-Bold.ttf" | sha256sum -c --quiet
+curl -fsSL -o AppDir/usr/share/doc/trails/adwaita-fonts.LICENSE "$ADWAITA/LICENSE"
 cp /src/tools/appimage/AppRun AppRun
 chmod +x AppRun
 
@@ -90,12 +99,14 @@ chmod +x linuxdeploy
 # strip is too old for Debian 13's libraries.
 export APPIMAGE_EXTRACT_AND_RUN=1 NO_STRIP=1
 export LDAI_OUTPUT="trails-fc-recomp-$VERSION-linux-x86_64.AppImage"
-./linuxdeploy --appdir AppDir --executable trails-portable \
+./linuxdeploy --appdir AppDir --executable trails-portable --executable trails-fontmod \
   --desktop-file trails-fc-recomp.desktop --icon-file trails-fc-recomp.svg \
   --custom-apprun AppRun \
   --exclude-library 'libvulkan.so*' --exclude-library 'libGLESv2.so*' --exclude-library 'libEGL.so*' \
   --output appimage
 
-cp "$LDAI_OUTPUT" /out/
-if [ -n "${OWNER:-}" ]; then chown "$OWNER" "/out/$LDAI_OUTPUT"; fi
+# moved into place, not written over: the old one may be running
+cp "$LDAI_OUTPUT" /out/.new
+if [ -n "${OWNER:-}" ]; then chown "$OWNER" /out/.new; fi
+mv -f /out/.new "/out/$LDAI_OUTPUT"
 echo "made $LDAI_OUTPUT"
